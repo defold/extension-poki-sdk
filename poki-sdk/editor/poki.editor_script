@@ -5,8 +5,13 @@ local POKI_HTML5_OUTPUT = "build/default_html5/"
 local POKI_HTML5_LAUNCH_DIR = POKI_HTML5_OUTPUT .. "__htmlLaunchDir"
 local POKI_INSPECTOR = "https://inspector.poki.dev/"
 
-local function project_title()
-    return editor.get("/game.project", "project.title")
+local function html5_bundle_name(title)
+    -- Defold 1.14.1 switched to the binary name. Both directories can exist after switching versions.
+    local minor, patch = (editor.version or ""):match("^1%.(%d+)%.(%d+)")
+    if minor and (tonumber(minor) < 14 or (minor == "14" and patch == "0")) then
+        return title
+    end
+    return editor.bundle.project_binary_name(title)
 end
 
 -- https://help.interfaceware.com/code/details/urlcode-lua
@@ -37,18 +42,18 @@ local poki_bundle_dialog = editor.ui.component(function(props)
 end)
 
 local function bundle_poki(show_dialog)
-    local title = project_title()
+    local title = editor.get("/game.project", "project.title")
 
     local config = editor.bundle.config(show_dialog, "bundle.poki", poki_bundle_dialog, poki_errors)
     local output_subdir = "wasm-web"
     local output_directory = editor.bundle.output_directory(show_dialog, output_subdir)
     editor.bundle.create(config, output_directory, { platform = "wasm-web", architectures = "wasm-web" })
 
-    -- zip bundle output directory
-    zip.pack(POKI_ZIP, { 
-        { output_directory .. "/" .. title, title }
+    local bundle_name = html5_bundle_name(title)
+    zip.pack(POKI_ZIP, {
+        { output_directory .. "/" .. bundle_name, bundle_name }
     })
-    
+
     -- browse to poki uploader
     local urlfmt = "https://app.poki.dev/upload-defold?project=%s&zipfile=http://127.0.0.1:%s/poki/%s"
     local url = string.format(urlfmt, urlencode(title), http.server.port, POKI_ZIP)
@@ -68,10 +73,7 @@ local function ensure_directory(path)
 end
 
 local function build_poki_html5()
-    local title = project_title()
     local launch_dir = ensure_directory(POKI_HTML5_LAUNCH_DIR)
-    ensure_directory(launch_dir .. "/" .. title)
-    ensure_directory(POKI_HTML5_OUTPUT)
     local build_server = editor.prefs.get("extensions.build-server")
     if build_server == nil or build_server == "" then
         build_server = "https://build.defold.com"
